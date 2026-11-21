@@ -42,21 +42,40 @@ class ClientDashboardService
 
     public function getDashboardSummary(): array
     {
-        $allocations = $this->getAllocations();
+        $allocations = $this->client->allocations()
+            ->withSum([
+                'payments as dashboard_confirmed_paid' => fn ($query) => $query
+                    ->where('status', PaymentStatus::Confirmed->value),
+            ], 'amount')
+            ->get(['id', 'total_amount', 'status']);
         $confirmedPayments = $this->client->payments()
             ->where('status', PaymentStatus::Confirmed->value);
 
         $totalAllocated = (float) $allocations->sum('total_amount');
         $totalPaid = (float) $confirmedPayments->sum('amount');
-        $outstanding = max(0, (float) $allocations->sum('balance'));
+        $outstanding = (float) $allocations->sum(fn ($allocation) => max(
+            0,
+            (float) $allocation->total_amount - (float) ($allocation->dashboard_confirmed_paid ?? 0),
+        ));
 
         return [
             'total_properties' => $allocations->count(),
             'active_allocations' => $allocations
-                ->filter(fn ($allocation) => ($allocation->status?->value ?? $allocation->status) === 'active')
+                ->filter(function ($allocation): bool {
+                    $status = $allocation->status?->value ?? $allocation->status;
+                    $balance = max(0, (float) $allocation->total_amount - (float) ($allocation->dashboard_confirmed_paid ?? 0));
+
+                    if ($balance <= 0) {
+                        $status = 'completed';
+                    } elseif ($status === 'completed') {
+                        $status = 'active';
+                    }
+
+                    return $status === 'active';
+                })
                 ->count(),
             'completed_allocations' => $allocations
-                ->filter(fn ($allocation) => ($allocation->status?->value ?? $allocation->status) === 'completed')
+                ->filter(fn ($allocation) => max(0, (float) $allocation->total_amount - (float) ($allocation->dashboard_confirmed_paid ?? 0)) <= 0)
                 ->count(),
             'total_allocated' => $totalAllocated,
             'total_paid' => $totalPaid,

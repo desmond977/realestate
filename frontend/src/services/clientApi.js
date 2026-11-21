@@ -20,6 +20,7 @@ export const clientBrandingApi = {
 export const dashboardApi = {
   getDashboard: () => api.get(clientPath('/dashboard')),
   getSummary: () => api.get(clientPath('/dashboard/summary')),
+  getDetails: () => api.get(clientPath('/dashboard/details')),
 }
 
 export const propertiesApi = {

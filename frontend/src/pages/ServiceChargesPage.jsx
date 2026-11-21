@@ -117,7 +117,18 @@ function ChargeForm({ initialValues, categories, rentals, mode, submitting, erro
 
   function submit(event) {
     event.preventDefault()
-    onSubmit({ ...form, category_id: Number(form.category_id), rental_agreement_id: Number(form.rental_agreement_id), amount_due: Number(form.amount_due) })
+    const selectedRental = rentals.find((rental) => String(rental.id) === String(form.rental_agreement_id))
+    const payload = { ...form, category_id: Number(form.category_id), amount_due: Number(form.amount_due) }
+    if (selectedRental?.service_charge_only) {
+      payload.rental_agreement_id = null
+      payload.rental_property_id = selectedRental.rental_property_id
+      payload.client_id = selectedRental.client_id
+    } else {
+      payload.rental_agreement_id = Number(form.rental_agreement_id)
+      payload.rental_property_id = null
+      payload.client_id = null
+    }
+    onSubmit(payload)
   }
 
   return (
@@ -126,7 +137,7 @@ function ChargeForm({ initialValues, categories, rentals, mode, submitting, erro
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-panel px-4 py-4 sm:px-5">
           <div>
             <h3 className="text-lg font-semibold text-ink">{mode === 'create' ? 'Create service charge' : 'Edit service charge'}</h3>
-            <p className="text-sm text-muted">Assign a category and billing period to an active tenancy.</p>
+            <p className="text-sm text-muted">Assign a category and billing period to a tenancy or service-charge-only property.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close service charge form" className="rounded-md p-2 text-muted hover:bg-canvas"><X size={20} /></button>
         </div>
@@ -140,10 +151,10 @@ function ChargeForm({ initialValues, categories, rentals, mode, submitting, erro
             </select>
           </label>
           <label className="block space-y-2">
-            <span className="text-sm font-medium text-ink">Tenancy / tenant / property</span>
+            <span className="text-sm font-medium text-ink">Tenancy / landlord / property</span>
             <select required value={form.rental_agreement_id} onChange={(event) => updateRental(event.target.value)} className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm">
-              <option value="">Select an active tenancy</option>
-              {rentals.map((rental) => <option key={rental.id} value={rental.id}>#{rental.id} · {rental.property_name} · {rental.client_name}</option>)}
+              <option value="">Select an active tenancy or registered property</option>
+              {rentals.map((rental) => <option key={rental.id} value={rental.id}>{rental.service_charge_only ? 'Service charge only' : `#${rental.id}`} · {rental.property_name} · {rental.client_name}</option>)}
             </select>
           </label>
           <div className="grid gap-5 sm:grid-cols-2">
@@ -224,7 +235,7 @@ function CategoryForm({ category, onClose, onSubmit, submitting, error }) {
 function chargeToForm(charge) {
   return {
     category_id: String(charge.category?.id || ''),
-    rental_agreement_id: String(charge.rental_agreement?.id || ''),
+    rental_agreement_id: String(charge.rental_agreement?.id || (charge.rental_property?.id && charge.client?.id ? `property:${charge.rental_property.id}` : '')),
     description: charge.description || '',
     billing_month: charge.billing_month || charge.billing_period_start?.slice(0, 7) || '',
     billing_period_start: charge.billing_period_start || '',

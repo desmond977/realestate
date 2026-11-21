@@ -75,6 +75,8 @@ function RealtorAvatar({ realtor }) {
       <img
         src={realtor.profile_image}
         alt={realtor.full_name}
+        loading="lazy"
+        decoding="async"
         className="h-12 w-12 rounded-md object-cover shadow-sm"
       />
     )

@@ -3,11 +3,13 @@
 namespace App\Services\Paystack;
 
 use App\Models\Client;
+use App\Models\CompanySetting;
 use App\Models\PaystackClientTransaction;
 use App\Models\RentalPaymentPeriod;
 use App\Models\ServiceCharge;
 use App\Services\RealEstate\RentalPaymentService;
 use App\Services\RealEstate\ServiceChargePaymentService;
+use App\Services\RealEstate\ClientPaymentEmailService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -16,15 +18,43 @@ use Throwable;
 
 class PaystackClientPaymentService
 {
-    public function __construct(private readonly PaystackClient $gateway, private readonly RentalPaymentService $rentPayments, private readonly ServiceChargePaymentService $chargePayments) {}
+    public function __construct(
+        private readonly PaystackClient $gateway,
+        private readonly RentalPaymentService $rentPayments,
+        private readonly ServiceChargePaymentService $chargePayments,
+        private readonly ClientPaymentEmailService $paymentEmailService,
+    ) {}
     public function configured(): bool { return $this->gateway->configured(); }
 
     public function startCheckout(Client $client, string $category, int $targetId, mixed $requested): PaystackClientTransaction
     {
         if (! $this->configured()) throw new RuntimeException('Paystack payments are not configured yet.');
         if (! in_array($category, ['rental', 'service_charge'], true)) abort(422, 'Invalid payment category.');
+        if ($category === 'rental') {
+            $settings = CompanySetting::query()->first();
+            abort_unless(($settings?->rental_management_enabled ?? true) && ($settings?->tenant_management_enabled ?? true), 403, 'Tenant Management is disabled.');
+        }
         $amountCents = $this->cents($requested);
-        $order = DB::transaction(function () use ($client, $category, $targetId, $amountCents) {
+        $targetColumn = $category === 'rental' ? 'rental_payment_period_id' : 'service_charge_id';
+        $previouslyPaid = false;
+        $pendingOrders = PaystackClientTransaction::query()
+            ->where('client_id', $client->id)
+            ->where($targetColumn, $targetId)
+            ->where('status', 'pending')
+            ->latest('id')
+            ->limit(10)
+            ->get();
+
+        foreach ($pendingOrders as $pendingOrder) {
+            try {
+                $verifiedOrder = $this->verifyAndApply($pendingOrder->reference);
+                $previouslyPaid = $previouslyPaid || $verifiedOrder?->status === 'paid';
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        $order = DB::transaction(function () use ($client, $category, $targetId, $amountCents, $previouslyPaid) {
             if ($category === 'rental') {
                 $target = RentalPaymentPeriod::query()->lockForUpdate()->findOrFail($targetId);
                 $agreement = $target->rentalAgreement()->lockForUpdate()->firstOrFail();
@@ -37,9 +67,15 @@ class PaystackClientPaymentService
                 $foreignKey = ['rental_payment_period_id' => $target->id, 'service_charge_id' => null];
             } else {
                 $target = ServiceCharge::query()->lockForUpdate()->findOrFail($targetId);
-                $agreement = $target->rentalAgreement()->lockForUpdate()->firstOrFail();
-                abort_unless((int) $target->client_id === (int) $client->id && (int) $agreement->client_id === (int) $client->id, 404);
-                if ($agreement->status->value !== 'active') throw ValidationException::withMessages(['target_id' => ['Service charges can only be paid for an active tenancy.']]);
+                $agreement = $target->rentalAgreement()->lockForUpdate()->first();
+                abort_unless((int) $target->client_id === (int) $client->id, 404);
+                if ($agreement) {
+                    abort_unless((int) $agreement->client_id === (int) $client->id, 404);
+                    if ($agreement->status->value !== 'active') throw ValidationException::withMessages(['target_id' => ['Service charges can only be paid for an active tenancy.']]);
+                } else {
+                    $property = $target->rentalProperty()->lockForUpdate()->first();
+                    abort_unless($property && (int) $property->landlord_client_id === (int) $client->id, 404);
+                }
                 $confirmed = $this->cents($target->payments()->where('status', 'confirmed')->sum('amount'));
                 $proof = $this->cents($target->paymentProofSubmissions()->where('status', 'pending')->sum('amount'));
                 $reserved = $this->cents(PaystackClientTransaction::where('service_charge_id', $target->id)->where('status', 'pending')->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->sum('amount'));
@@ -47,7 +83,10 @@ class PaystackClientPaymentService
                 $foreignKey = ['rental_payment_period_id' => null, 'service_charge_id' => $target->id];
             }
             if ($amountCents < 100 || $amountCents > max(0, $due - $confirmed - $proof - $reserved)) {
-                throw ValidationException::withMessages(['amount' => ['Enter at least NGN 1.00 and no more than the available balance.']]);
+                $message = $previouslyPaid
+                    ? 'A previous Paystack payment was confirmed. The remaining balance has been updated.'
+                    : 'Enter at least NGN 1.00 and no more than the available balance.';
+                throw ValidationException::withMessages(['amount' => [$message]]);
             }
             return PaystackClientTransaction::create($foreignKey + [
                 'client_id' => $client->id, 'category' => $category, 'reference' => 'TR-'.Str::upper((string) Str::ulid()),
@@ -81,7 +120,8 @@ class PaystackClientPaymentService
         $data = $this->gateway->verify($reference);
         $providerStatus = strtolower((string) ($data['status'] ?? ''));
 
-        return DB::transaction(function () use ($order, $data, $providerStatus) {
+        $paymentSucceeded = false;
+        $updatedOrder = DB::transaction(function () use ($order, $data, $providerStatus, &$paymentSucceeded) {
             $locked = PaystackClientTransaction::query()->lockForUpdate()->findOrFail($order->id);
             if (in_array($locked->status, ['paid', 'review'], true)) return $locked;
             $amount = (int) ($data['amount'] ?? -1);
@@ -107,6 +147,7 @@ class PaystackClientPaymentService
                     return $locked->fresh();
                 }
                 $locked->update($changes + ['status' => 'paid', 'failure_reason' => null, 'rental_payment_id' => $payment->id]);
+                $paymentSucceeded = true;
             } else {
                 $target = ServiceCharge::query()->lockForUpdate()->findOrFail($locked->service_charge_id);
                 try {
@@ -116,9 +157,16 @@ class PaystackClientPaymentService
                     return $locked->fresh();
                 }
                 $locked->update($changes + ['status' => 'paid', 'failure_reason' => null, 'service_charge_payment_id' => $payment->id]);
+                $paymentSucceeded = true;
             }
             return $locked->fresh();
         });
+
+        if ($paymentSucceeded) {
+            $this->paymentEmailService->sendPaystackSuccess($updatedOrder->loadMissing('client'));
+        }
+
+        return $updatedOrder;
     }
 
     public function validWebhook(string $raw, ?string $signature, ?string $legacySignature): bool { return $this->gateway->validWebhookSignature($raw, $signature, $legacySignature); }

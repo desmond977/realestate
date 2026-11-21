@@ -39,10 +39,10 @@ class ServiceChargeResource extends JsonResource
                 'name' => $this->category->name,
                 'is_system' => $this->category->is_system,
             ]),
-            'rental_agreement' => $this->whenLoaded('rentalAgreement', fn () => [
+            'rental_agreement' => $this->whenLoaded('rentalAgreement', fn () => $this->rentalAgreement ? [
                 'id' => $this->rentalAgreement->id,
                 'status' => $this->rentalAgreement->status?->value,
-            ]),
+            ] : null),
             'rental_property' => $this->whenLoaded('rentalProperty', fn () => [
                 'id' => $this->rentalProperty->id,
                 'name' => $this->rentalProperty->name ?: $this->rentalProperty->property?->title,

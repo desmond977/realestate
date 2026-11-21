@@ -14,6 +14,7 @@ const defaultConfig = {
   company_logo: null,
   brand_color: '#166534',
   rental_management_enabled: true,
+  tenant_management_enabled: true,
   real_estate_management_enabled: true,
 }
 
@@ -67,7 +68,11 @@ export function SettingsPage() {
   }, [config.brand_color])
 
   function updateField(field, value) {
-    setConfig((current) => ({ ...current, [field]: value }))
+    setConfig((current) => {
+      const next = { ...current, [field]: value }
+      if (field === 'rental_management_enabled' && !value) next.tenant_management_enabled = false
+      return next
+    })
     setSaved(false)
   }
 
@@ -236,8 +241,8 @@ export function SettingsPage() {
             <p className="text-sm font-semibold text-ink">Module Management</p>
             <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-white p-4">
               <span>
-                <span className="block text-sm font-medium text-ink">Rental Management</span>
-                <span className="mt-1 block text-sm text-muted">Enable rental pages, navigation, and operations.</span>
+                <span className="block text-sm font-medium text-ink">Rental</span>
+                <span className="mt-1 block text-sm text-muted">Parent feature for Tenant and Service Charge management.</span>
               </span>
               <input
                 type="checkbox"
@@ -249,20 +254,29 @@ export function SettingsPage() {
             </label>
             <label className="mt-3 flex items-center justify-between gap-4 rounded-2xl border border-line bg-white p-4">
               <span>
-                <span className="block text-sm font-medium text-ink">Real Estate Management</span>
-                <span className="mt-1 block text-sm text-muted">Enable property, allocation, client, and sales features.</span>
+                <span className="block text-sm font-medium text-ink">Tenant</span>
+                <span className="mt-1 block text-sm text-muted">Enable tenant onboarding, rental allocation, and rent payments.</span>
               </span>
               <input
                 type="checkbox"
                 role="switch"
-                checked={Boolean(config.real_estate_management_enabled)}
-                onChange={(event) => updateField('real_estate_management_enabled', event.target.checked)}
+                checked={Boolean(config.tenant_management_enabled)}
+                disabled={!config.rental_management_enabled}
+                onChange={(event) => updateField('tenant_management_enabled', event.target.checked)}
                 className="relative h-6 w-11 shrink-0 appearance-none rounded-full bg-slate-300 transition-colors checked:bg-brand after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:content-[''] checked:after:translate-x-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
               />
             </label>
+            <p className="mt-3 text-sm text-muted">Service Charge is automatically enabled whenever Rental is on.</p>
+            <label className="mt-3 flex items-center justify-between gap-4 rounded-2xl border border-line bg-white p-4">
+              <span>
+                <span className="block text-sm font-medium text-ink">Real Estate Management</span>
+                <span className="mt-1 block text-sm text-muted">Enable property, allocation, client, and sales features.</span>
+              </span>
+              <input type="checkbox" role="switch" checked={Boolean(config.real_estate_management_enabled)} onChange={(event) => updateField('real_estate_management_enabled', event.target.checked)} className="relative h-6 w-11 shrink-0 appearance-none rounded-full bg-slate-300 transition-colors checked:bg-brand after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:content-[''] checked:after:translate-x-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40" />
+            </label>
           </div>
 
-          <div className="mt-6 rounded-3xl border border-line bg-canvas p-5">
+          {config.real_estate_management_enabled ? <div className="mt-6 rounded-3xl border border-line bg-canvas p-5">
             <p className="text-sm font-semibold text-ink">Dashboard target</p>
             <p className="mt-2 text-sm text-muted">Choose the reporting cycle for your revenue goal.</p>
 
@@ -315,7 +329,7 @@ export function SettingsPage() {
             </label>
 
             <p className="mt-4 text-sm text-muted">{targetHint}</p>
-          </div>
+          </div> : null}
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
             {saved ? (

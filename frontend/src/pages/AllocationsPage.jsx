@@ -1501,7 +1501,7 @@ export function AllocationsPage() {
              return (
                <article key={allocation.id} className="w-full overflow-hidden rounded-lg border border-line bg-white p-3 shadow-sm">
                  <div className="grid grid-cols-[80px_minmax(0,1fr)] gap-3">
-                   <img src={propertyImage} alt={allocation.property?.title || 'Property'} className="h-20 w-20 rounded-md object-cover" onError={(e) => { e.target.src = '/assets/property-placeholder.svg' }} />
+                  <img src={propertyImage} alt={allocation.property?.title || 'Property'} loading="lazy" decoding="async" className="h-20 w-20 rounded-md object-cover" onError={(e) => { e.target.src = '/assets/property-placeholder.svg' }} />
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-semibold text-ink">
                       {allocation.property?.title || 'Property'}

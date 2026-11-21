@@ -7,6 +7,7 @@ use App\Enums\ServiceChargePaymentStatus;
 use App\Models\Client;
 use App\Models\RentalAgreement;
 use App\Models\RentalProperty;
+use App\Models\Property;
 use App\Models\ServiceCharge;
 use App\Models\ServiceChargeCategory;
 use App\Models\User;
@@ -105,6 +106,69 @@ class ServiceChargeApiTest extends TestCase
             ->assertJsonPath('data.0.id', $chargeId);
     }
 
+    public function test_existing_landlord_property_can_receive_service_charges_without_a_rental_agreement(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $landlord = Client::factory()->create();
+        $property = Property::factory()->create(['title' => 'Existing Landlord Property']);
+
+        $registration = $this->postJson('/api/v1/rentals/service-charge-properties', [
+            'property_id' => $property->id,
+            'landlord_client_id' => $landlord->id,
+            'active_since' => now()->startOfMonth()->toDateString(),
+        ])->assertCreated();
+
+        $rentalPropertyId = $registration->json('data.rental_property.id');
+        $this->assertDatabaseCount('rental_agreements', 0);
+        $category = ServiceChargeCategory::query()->firstOrFail();
+        $month = now()->format('Y-m');
+
+        $this->postJson('/api/v1/service-charges', [
+            'category_id' => $category->id,
+            'rental_property_id' => $rentalPropertyId,
+            'client_id' => $landlord->id,
+            'billing_month' => $month,
+            'billing_date' => $month.'-01',
+            'amount_due' => 9000,
+        ])->assertCreated()
+            ->assertJsonPath('data.service_charge.rental_agreement', null)
+            ->assertJsonPath('data.service_charge.rental_property.id', $rentalPropertyId)
+            ->assertJsonPath('data.service_charge.client.id', $landlord->id);
+
+        $this->assertDatabaseCount('rental_agreements', 0);
+        $this->assertDatabaseHas('service_charges', [
+            'rental_agreement_id' => null,
+            'rental_property_id' => $rentalPropertyId,
+            'client_id' => $landlord->id,
+        ]);
+    }
+
+    public function test_existing_landlord_flow_can_register_new_landlord_and_existing_property_details_without_a_lease(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+
+        $response = $this->postJson('/api/v1/rentals/service-charge-properties', [
+            'property_name' => 'Imported Apartment Block',
+            'property_location' => 'Abuja',
+            'first_name' => 'Nora',
+            'last_name' => 'Landlord',
+            'email' => 'nora.landlord@example.com',
+            'active_since' => now()->toDateString(),
+        ])->assertCreated();
+
+        $this->assertDatabaseCount('rental_agreements', 0);
+        $this->assertDatabaseHas('clients', [
+            'id' => $response->json('data.rental_property.landlord_client_id'),
+            'email' => 'nora.landlord@example.com',
+        ]);
+        $this->assertDatabaseHas('rental_properties', [
+            'id' => $response->json('data.rental_property.id'),
+            'name' => 'Imported Apartment Block',
+            'location' => 'Abuja',
+            'property_id' => null,
+        ]);
+    }
+
     public function test_monthly_generation_is_idempotent_and_excludes_inactive_tenancies(): void
     {
         $agreement = $this->createAgreement([
@@ -128,6 +192,45 @@ class ServiceChargeApiTest extends TestCase
         $this->assertDatabaseCount('service_charges', 1);
         $this->assertSame(1, ServiceCharge::query()->where('rental_agreement_id', $agreement->id)->distinct('category_id')->count('category_id'));
         $this->assertDatabaseMissing('service_charges', ['rental_agreement_id' => $inactive->id]);
+    }
+
+    public function test_monthly_generation_includes_registered_service_charge_only_properties(): void
+    {
+        $landlord = Client::factory()->create();
+        $property = RentalProperty::query()->create([
+            'name' => 'Service Charge Property',
+            'location' => 'Lagos',
+            'landlord_client_id' => $landlord->id,
+            'active_since' => now()->startOfMonth()->toDateString(),
+        ]);
+
+        $this->artisan('service-charges:generate-monthly', ['--month' => now()->format('Y-m')])->assertSuccessful();
+        $this->artisan('service-charges:generate-monthly', ['--month' => now()->format('Y-m')])->assertSuccessful();
+
+        $charges = ServiceCharge::query()->where('rental_property_id', $property->id)->get();
+        $this->assertCount(1, $charges);
+        $this->assertNull($charges->first()->rental_agreement_id);
+        $this->assertSame($landlord->id, $charges->first()->client_id);
+    }
+
+    public function test_monthly_generation_creates_a_service_charge_for_each_property_of_the_same_client(): void
+    {
+        $firstAgreement = $this->createAgreement();
+        $secondAgreement = $this->createAgreement(['client_id' => $firstAgreement->client_id]);
+        $month = now()->format('Y-m');
+
+        $this->artisan('service-charges:generate-monthly', ['--month' => $month])->assertSuccessful();
+
+        $charges = ServiceCharge::query()
+            ->where('client_id', $firstAgreement->client_id)
+            ->where('billing_month', $month)
+            ->get();
+
+        $this->assertCount(2, $charges);
+        $this->assertEqualsCanonicalizing(
+            [$firstAgreement->rental_property_id, $secondAgreement->rental_property_id],
+            $charges->pluck('rental_property_id')->all()
+        );
     }
 
     public function test_monthly_generation_removes_exact_unpaid_duplicates_and_preserves_charge_history(): void

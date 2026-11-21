@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { Navigate, Outlet, Route, Routes, useOutletContext } from 'react-router-dom'
 import { ProtectedRoute } from './auth/ProtectedRoute.jsx'
+import { useAuth } from './auth/AuthContext.js'
 
 const lazyNamed = (loader, exportName) =>
   lazy(() => loader().then((module) => ({ default: module[exportName] })))
@@ -51,21 +52,50 @@ function RouteFallback() {
 }
 
 function RentalModuleRoute({ client = false }) {
-  const { rentalManagementEnabled, rentalSettingsLoaded } = useOutletContext()
+  const context = useOutletContext()
+  const { rentalManagementEnabled, rentalSettingsLoaded } = context
 
   if (!rentalSettingsLoaded) return <RouteFallback />
   return rentalManagementEnabled
-    ? <Outlet />
+    ? <Outlet context={context} />
     : <Navigate to={client ? '/client/dashboard' : '/dashboard'} replace />
 }
 
+function TenantModuleRoute({ client = false }) {
+  const context = useOutletContext()
+  const { tenantManagementEnabled, tenantSettingsLoaded } = context
+
+  if (!tenantSettingsLoaded) return <RouteFallback />
+  return tenantManagementEnabled
+    ? <Outlet context={context} />
+    : <Navigate to={client ? '/client/service-charges' : '/rental-dashboard'} replace />
+}
+
+function TenantDirectoryRoute() {
+  const { tenantManagementEnabled, tenantSettingsLoaded } = useOutletContext()
+  const { user } = useAuth()
+
+  if (!tenantSettingsLoaded) return <RouteFallback />
+  return tenantManagementEnabled || user?.role === 'admin'
+    ? <ClientsPage />
+    : <Navigate to="/rental-dashboard" replace />
+}
+
 function RealEstateModuleRoute({ client = false }) {
-  const { realEstateManagementEnabled, realEstateSettingsLoaded } = useOutletContext()
+  const context = useOutletContext()
+  const { realEstateManagementEnabled, realEstateSettingsLoaded } = context
 
   if (!realEstateSettingsLoaded) return <RouteFallback />
   return realEstateManagementEnabled
-    ? <Outlet />
-    : <Navigate to={client ? '/client/profile' : '/profile'} replace />
+    ? <Outlet context={context} />
+    : <Navigate to={client ? '/client/rental-properties' : '/profile'} replace />
+}
+
+function ClientHomeRoute() {
+  const context = useOutletContext()
+
+  if (!context.realEstateSettingsLoaded) return <RouteFallback />
+  return <Navigate to={context.realEstateManagementEnabled ? '/client/dashboard' : '/client/rental-properties'} replace />
 }
 
 function App() {
@@ -83,17 +113,19 @@ function App() {
             </ProtectedClientRoute>
           }
         >
-          <Route index element={<Navigate to="/client/dashboard" replace />} />
+          <Route index element={<ClientHomeRoute />} />
           <Route element={<RealEstateModuleRoute client />}>
           <Route path="dashboard" element={<ClientDashboardPage />} />
           <Route path="properties" element={<ClientPropertiesPage />} />
           <Route path="documents" element={<ClientDocumentsPage />} />
           <Route path="receipts" element={<ClientReceiptsPage />} />
           </Route>
+          <Route path="rental-properties" element={<ClientRentalPropertiesPage />} />
           <Route element={<RentalModuleRoute client />}>
-            <Route path="rental-properties" element={<ClientRentalPropertiesPage />} />
-            <Route path="rent-payments" element={<ClientRentPaymentsPage />} />
             <Route path="service-charges" element={<ClientServiceChargesPage />} />
+            <Route element={<TenantModuleRoute client />}>
+              <Route path="rent-payments" element={<ClientRentPaymentsPage />} />
+            </Route>
           </Route>
           <Route path="profile" element={<ClientProfilePage />} />
           <Route path="*" element={<Navigate to="/client/dashboard" replace />} />
@@ -105,10 +137,12 @@ function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/realtors" element={<RealtorsPage />} />
             <Route element={<ProtectedRoute roles={['admin', 'staff', 'accountant']} />}>
+              <Route path="/clients" element={<ClientsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute roles={['admin', 'staff', 'accountant']} />}>
               <Route path="/allocations" element={<AllocationsPage />} />
             </Route>
             <Route element={<ProtectedRoute roles={['admin', 'staff', 'accountant']} />}>
-              <Route path="/clients" element={<ClientsPage />} />
             </Route>
             <Route element={<ProtectedRoute roles={['admin', 'staff', 'accountant']} />}>
               <Route path="/properties" element={<PropertiesPage />} />
@@ -124,11 +158,14 @@ function App() {
               <Route element={<RentalModuleRoute />}>
                 <Route path="/rental-dashboard" element={<RentalDashboardPage />} />
                 <Route path="/rentals" element={<RentalsPage />} />
-                <Route path="/rentals/:rentalId" element={<RentalDetailsPage />} />
-                <Route path="/rental-payments" element={<RentalPaymentsPage />} />
-                <Route path="/rental-payments/:periodId" element={<RentalPaymentDetailsPage />} />
                 <Route path="/service-charges" element={<ServiceChargesPage />} />
                 <Route path="/service-charges/:serviceChargeId" element={<ServiceChargeDetailsPage />} />
+                <Route path="/occupants" element={<TenantDirectoryRoute />} />
+                <Route element={<TenantModuleRoute />}>
+                  <Route path="/rentals/:rentalId" element={<RentalDetailsPage />} />
+                  <Route path="/rental-payments" element={<RentalPaymentsPage />} />
+                  <Route path="/rental-payments/:periodId" element={<RentalPaymentDetailsPage />} />
+                </Route>
               </Route>
             </Route>
             <Route path="/profile" element={<ProfilePage />} />

@@ -62,12 +62,22 @@ class ServiceChargeController extends Controller
             $charge->setAttribute('amount_paid', (float) ($charge->amount_paid ?? 0));
         });
 
+        $totalOutstanding = ServiceCharge::query()
+            ->where('client_id', $request->user()->id)
+            ->withSum([
+                'payments as amount_paid' => fn ($query) => $query
+                    ->where('status', ServiceChargePaymentStatus::Confirmed->value),
+            ], 'amount')
+            ->get(['id', 'amount_due'])
+            ->sum(fn (ServiceCharge $charge) => max(0, (float) $charge->amount_due - (float) ($charge->amount_paid ?? 0)));
+
         return response()->json([
             'data' => [
                 'month' => $month,
                 'charges' => ServiceChargeResource::collection($charges),
                 'collections' => (float) $charges->sum(fn (ServiceCharge $charge) => $charge->amount_paid),
                 'outstanding' => (float) $charges->sum(fn (ServiceCharge $charge) => max(0, (float) $charge->amount_due - (float) $charge->amount_paid)),
+                'total_outstanding' => (float) $totalOutstanding,
             ],
         ]);
     }

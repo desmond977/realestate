@@ -17,6 +17,17 @@ function frequencyLabel(value) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase())
 }
 
+function paymentStatus(item) {
+  const due = Number(item.rent_amount_due || 0)
+  const paid = Number(item.rent_amount_paid || 0)
+  if (due > 0 && paid >= due) return { label: 'Paid', style: 'bg-emerald-600/95' }
+  if (item.next_rent_due_date && item.next_rent_due_date < new Date().toISOString().slice(0, 10)) {
+    return { label: 'Overdue', style: 'bg-red-600/95' }
+  }
+  if (paid > 0) return { label: 'Part-paid', style: 'bg-amber-500/95' }
+  return { label: 'Outstanding', style: 'bg-slate-700/90' }
+}
+
 export function ClientRentalPropertiesPage() {
   const [properties, setProperties] = useState([])
   const [loading, setLoading] = useState(true)
@@ -46,9 +57,9 @@ export function ClientRentalPropertiesPage() {
       <header className="overflow-hidden rounded-3xl border border-line/80 bg-panel shadow-sm">
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
           <div>
-            <p className="text-sm font-semibold text-brand">Rental Management</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Rented properties</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Properties covered by your active rental agreements, with the key details for each tenancy.</p>
+            
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink sm:text-3xl">My properties</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Properties connected to your account.</p>
           </div>
           {!loading && !error ? (
             <span className="inline-flex w-fit items-center gap-2 rounded-full border border-line bg-canvas px-3.5 py-2 text-sm font-medium text-ink">
@@ -71,7 +82,7 @@ export function ClientRentalPropertiesPage() {
         <div className="rounded-3xl border border-dashed border-line bg-panel px-5 py-12 text-center shadow-sm sm:py-16">
           <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand/10 text-brand"><Building2 size={25} /></span>
           <h2 className="mt-4 text-lg font-semibold text-ink">No active rental properties</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">Properties will appear here when they’re included in an active rental agreement.</p>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">Properties will appear here when they are connected to your account.</p>
         </div>
       ) : null}
 
@@ -81,53 +92,64 @@ export function ClientRentalPropertiesPage() {
           const property = rentalProperty.property || {}
           const imageUrl = propertyImageUrl(property)
           const title = rentalProperty.name || property.title || 'Rental property'
+          const amountPaid = Number(item.rent_amount_paid || 0)
+          const serviceChargeOnly = item.service_charge_only
+          const payment = serviceChargeOnly ? null : paymentStatus(item)
 
           return (
-            <article key={item.rental_id} className="group overflow-hidden rounded-3xl border border-line/80 bg-panel shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-ink/[0.05]">
-              <div className="relative h-52 overflow-hidden bg-canvas sm:h-60">
+            <article key={item.rental_id} className="group w-4/5 overflow-hidden rounded-3xl border border-line/80 bg-panel shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-ink/[0.05] md:w-auto">
+              <div className="relative h-36 overflow-hidden bg-canvas sm:h-60">
                 <img
                   src={imageUrl}
                   alt={title}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   onError={(event) => { event.currentTarget.src = '/assets/property-placeholder.svg' }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink/55 via-transparent to-transparent" />
-                <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-emerald-600/95 px-3 py-1.5 text-xs font-semibold capitalize text-white shadow-sm">
-                  <span className="h-1.5 w-1.5 rounded-full bg-white" />{item.status || 'Active'} tenancy
+                <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-emerald-600/95 px-2.5 py-1 text-[10px] font-semibold capitalize text-white shadow-sm sm:left-4 sm:top-4 sm:px-3 sm:py-1.5 sm:text-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" />{serviceChargeOnly ? 'Service charge property' : `${item.status || 'Active'} tenancy`}
                 </span>
-                <div className="absolute inset-x-4 bottom-4 text-white">
-                  <h2 className="truncate text-xl font-bold drop-shadow sm:text-2xl">{title}</h2>
-                  <p className="mt-1 flex items-center gap-1.5 text-sm text-white/85">
-                    <MapPin size={15} />{rentalProperty.location || property.location || 'Location unavailable'}
+                {!serviceChargeOnly ? <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-semibold text-white shadow-sm sm:right-4 sm:top-4 sm:px-3 sm:py-1.5 sm:text-xs ${payment.style}`}>{payment.label}</span> : null}
+                <div className="absolute inset-x-3 bottom-3 text-white sm:inset-x-4 sm:bottom-4">
+                  <h2 className="truncate text-base font-bold drop-shadow sm:text-2xl">{title}</h2>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-white/85 sm:text-sm">
+                    <MapPin size={13} className="sm:h-[15px] sm:w-[15px]" />{rentalProperty.location || property.location || 'Location unavailable'}
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-5 p-4 sm:p-5">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-canvas p-3.5">
-                    <p className="text-xs font-medium text-muted">Rental amount</p>
-                    <p className="mt-1.5 truncate text-base font-bold tabular-nums text-ink">{formatMoney(item.rental_amount)}</p>
-                    <p className="mt-0.5 text-xs text-muted">{frequencyLabel(item.rental_frequency)}</p>
+              <div className="space-y-3 p-3 sm:space-y-5 sm:p-5">
+                {!serviceChargeOnly ? <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                  <div className="rounded-xl bg-canvas p-2.5 sm:rounded-2xl sm:p-3.5">
+                    <p className="text-[10px] font-medium text-muted sm:text-xs">Rental amount</p>
+                    <p className="mt-1 truncate text-sm font-bold tabular-nums text-ink sm:mt-1.5 sm:text-base">{formatMoney(item.rental_amount)}</p>
+                    <p className="mt-0.5 text-[10px] text-muted sm:text-xs">{frequencyLabel(item.rental_frequency)}</p>
                   </div>
-                  <div className="rounded-2xl bg-canvas p-3.5">
-                    <p className="text-xs font-medium text-muted">Tenant</p>
-                    <p className="mt-2 flex items-center gap-2 truncate text-sm font-semibold text-ink"><UserRound size={15} className="shrink-0 text-brand" />{item.tenant?.full_name || 'Tenant'}</p>
+                  <div className="rounded-xl bg-canvas p-2.5 sm:rounded-2xl sm:p-3.5">
+                    <p className="text-[10px] font-medium text-muted sm:text-xs">Tenant</p>
+                    <p className="mt-1.5 flex items-center gap-1.5 truncate text-xs font-semibold text-ink sm:mt-2 sm:gap-2 sm:text-sm"><UserRound size={13} className="shrink-0 text-brand sm:h-[15px] sm:w-[15px]" />{item.tenant?.full_name || 'Tenant'}</p>
                   </div>
-                </div>
+                </div> : null}
 
-                <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-                  <div className="flex items-start gap-2.5">
-                    <CalendarDays size={16} className="mt-0.5 shrink-0 text-brand" />
-                    <div><p className="text-xs font-medium text-muted">Lease starts</p><p className="mt-1 text-sm font-semibold text-ink">{dateLabel(item.lease_start_date)}</p></div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <Clock3 size={16} className="mt-0.5 shrink-0 text-brand" />
-                    <div><p className="text-xs font-medium text-muted">Lease ends</p><p className="mt-1 text-sm font-semibold text-ink">{dateLabel(item.lease_end_date)}</p></div>
-                  </div>
-                </div>
+                {serviceChargeOnly ? <div className="flex items-center gap-2 border-t border-line pt-3 text-xs sm:pt-4 sm:text-sm"><CalendarDays size={15} className="shrink-0 text-brand" /><span className="text-muted">Active since</span><span className="font-semibold text-ink">{dateLabel(item.active_since)}</span></div> : <div className="rounded-xl border border-line p-3 sm:rounded-2xl sm:p-4">
+                  <p className="text-[10px] text-muted sm:text-xs">Paid <span className="font-semibold tabular-nums text-ink">{formatMoney(amountPaid)}</span></p>
+                  <p className="mt-2 flex items-center gap-1.5 border-t border-line pt-2 text-[10px] text-muted sm:text-xs"><CalendarDays size={13} className="text-brand" />Due date: <span className="font-semibold text-ink">{dateLabel(item.lease_end_date)}</span></p>
+                </div>}
 
-                {rentalProperty.description ? <p className="border-t border-line pt-4 text-sm leading-6 text-muted">{rentalProperty.description}</p> : null}
+                {!serviceChargeOnly ? <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2 sm:gap-3 sm:pt-4">
+                  <div className="flex items-start gap-2.5">
+                    <CalendarDays size={14} className="mt-0.5 shrink-0 text-brand sm:h-4 sm:w-4" />
+                    <div><p className="text-[10px] font-medium text-muted sm:text-xs">Lease starts</p><p className="mt-0.5 text-xs font-semibold text-ink sm:mt-1 sm:text-sm">{dateLabel(item.lease_start_date)}</p></div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <Clock3 size={14} className="mt-0.5 shrink-0 text-brand sm:h-4 sm:w-4" />
+                    <div><p className="text-[10px] font-medium text-muted sm:text-xs">Lease ends</p><p className="mt-0.5 text-xs font-semibold text-ink sm:mt-1 sm:text-sm">{dateLabel(item.lease_end_date)}</p></div>
+                  </div>
+                </div> : null}
+
+                {!serviceChargeOnly && rentalProperty.description ? <p className="border-t border-line pt-3 text-xs leading-5 text-muted sm:pt-4 sm:text-sm sm:leading-6">{rentalProperty.description}</p> : null}
               </div>
             </article>
           )

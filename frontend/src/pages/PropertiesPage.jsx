@@ -68,6 +68,8 @@ function PropertyImage({ property, className = 'h-20 w-20 rounded-md' }) {
      <img
        src={imageUrl}
        alt={property.title || 'Property image'}
+      loading="lazy"
+      decoding="async"
        className={`${className} shrink-0 bg-canvas object-cover object-center`}
        onError={(e) => { e.target.src = '/assets/property-placeholder.svg' }}
      />
@@ -262,6 +264,7 @@ function PropertyModal({ mode, initialValues, onClose, onSubmit, submitting, err
                   <img
                     src={previewUrl}
                     alt="Property preview"
+                    decoding="async"
                     className="h-16 w-16 rounded-md object-cover"
                   />
                   <p className="text-sm text-muted">Preview of the selected property image.</p>

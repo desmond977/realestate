@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\RentalAgreement;
+use App\Models\RentalProperty;
 use App\Models\Client;
 use App\Models\ServiceCharge;
 use App\Models\ServiceChargeCategory;
@@ -45,6 +46,7 @@ class GenerateMonthlyServiceCharges extends Command
 
                             $exists = ServiceCharge::withTrashed()
                                 ->where('client_id', $agreement->client_id)
+                                ->where('rental_property_id', $agreement->rental_property_id)
                                 ->where('tenant_id', $agreement->tenant_id)
                                 ->where('category_id', $category->id)
                                 ->where(function ($query) use ($monthKey, $start, $end): void {
@@ -67,6 +69,62 @@ class GenerateMonthlyServiceCharges extends Command
                                 'category_id' => $category->id,
                                 'rental_property_id' => $agreement->rental_property_id,
                                 'client_id' => $agreement->client_id,
+                                'description' => $category->name.' monthly service charge',
+                                'billing_period_start' => $start->toDateString(),
+                                'billing_period_end' => $end->toDateString(),
+                                'billing_month' => $monthKey,
+                                'billing_date' => $start->toDateString(),
+                                'due_date' => $start->day(10)->toDateString(),
+                                'amount_due' => $category->monthly_amount,
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ]);
+                        });
+                    }
+                }
+            });
+
+        RentalProperty::query()
+            ->whereNotNull('landlord_client_id')
+            ->whereNotNull('active_since')
+            ->whereDate('active_since', '<=', $end->toDateString())
+            ->whereDoesntHave('agreements', fn ($query) => $query->where('status', 'active'))
+            ->with('landlord')
+            ->chunkById(100, function ($properties) use ($monthKey, $start, $end, &$created): void {
+                foreach ($properties as $property) {
+                    if (! $property->landlord) continue;
+                    $categories = ServiceChargeCategory::query()
+                        ->where('tenant_id', $property->tenant_id)
+                        ->where('is_active', true)
+                        ->whereNotNull('monthly_amount')
+                        ->where('monthly_amount', '>', 0)
+                        ->get();
+                    foreach ($categories as $category) {
+                        $created += DB::transaction(function () use ($property, $category, $monthKey, $start, $end): int {
+                            Client::query()->whereKey($property->landlord_client_id)->lockForUpdate()->firstOrFail();
+                            $exists = ServiceCharge::withTrashed()
+                                ->where('client_id', $property->landlord_client_id)
+                                ->where('rental_property_id', $property->id)
+                                ->where('tenant_id', $property->tenant_id)
+                                ->where('category_id', $category->id)
+                                ->where(function ($query) use ($monthKey, $start, $end): void {
+                                    $query->where('billing_month', $monthKey)
+                                        ->orWhere(function ($legacy) use ($start, $end): void {
+                                            $legacy->whereNull('billing_month')
+                                                ->whereDate('billing_period_start', '>=', $start->toDateString())
+                                                ->whereDate('billing_period_start', '<=', $end->toDateString());
+                                        });
+                                })
+                                ->exists();
+                            if ($exists) return 0;
+
+                            $now = now();
+                            return DB::table('service_charges')->insertOrIgnore([
+                                'tenant_id' => $property->tenant_id,
+                                'rental_agreement_id' => null,
+                                'category_id' => $category->id,
+                                'rental_property_id' => $property->id,
+                                'client_id' => $property->landlord_client_id,
                                 'description' => $category->name.' monthly service charge',
                                 'billing_period_start' => $start->toDateString(),
                                 'billing_period_end' => $end->toDateString(),

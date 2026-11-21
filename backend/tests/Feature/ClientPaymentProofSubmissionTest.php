@@ -13,10 +13,12 @@ use App\Models\RentalProperty;
 use App\Models\ServiceCharge;
 use App\Models\ServiceChargeCategory;
 use App\Models\User;
+use App\Mail\ClientPaymentUpdateMail;
 use App\Services\RealEstate\RentalPaymentScheduleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -28,6 +30,7 @@ class ClientPaymentProofSubmissionTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        Mail::fake();
     }
 
     public function test_guest_and_operations_users_cannot_access_client_proof_submissions(): void
@@ -58,6 +61,7 @@ class ClientPaymentProofSubmissionTest extends TestCase
             ->assertJsonPath('data.amount', 300)
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.rental_payment_period.id', $period->id);
+        Mail::assertQueued(ClientPaymentUpdateMail::class, fn ($mail) => $mail->event === 'submitted' && $mail->category === 'rental');
 
         $submission = PaymentProofSubmission::query()->firstOrFail();
         $this->assertSame($client->id, $submission->client_id);
@@ -93,6 +97,7 @@ class ClientPaymentProofSubmissionTest extends TestCase
             ->assertJsonPath('data.payment_category', 'service_charge')
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.service_charge.id', $charge->id);
+        Mail::assertQueued(ClientPaymentUpdateMail::class, fn ($mail) => $mail->event === 'submitted' && $mail->category === 'service_charge');
 
         $submission = PaymentProofSubmission::query()->firstOrFail();
         $submission->update([

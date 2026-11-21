@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { api, assetUrl } from '../../api/client'
 import { applyBranding, getPersistedBranding, getPersistedUserTheme, persistBranding } from '../../utils/theme.js'
@@ -27,7 +27,6 @@ const navItems = [
   { label: 'Dashboard', to: '/dashboard', icon: Gauge, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Properties', to: '/properties', icon: Building2, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Realtors', to: '/realtors', icon: UserPlus, roles: ['admin', 'staff', 'accountant'] },
-  { label: 'Clients', to: '/clients', icon: Users, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Allocations', to: '/allocations', icon: Home, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Documents', to: '/documents', icon: FileText, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Receipts', to: '/receipts', icon: ReceiptText, roles: ['admin', 'staff', 'accountant'] },
@@ -35,9 +34,11 @@ const navItems = [
 ]
 
 const rentalNavItems = [
-  { label: 'Rental Dashboard', to: '/rental-dashboard', icon: ChartNoAxesCombined, roles: ['admin', 'staff', 'accountant'] },
-  { label: 'Tenants & Allocations', to: '/rentals', icon: KeyRound, roles: ['admin', 'staff', 'accountant'] },
-  { label: 'Rent Payments', to: '/rental-payments', icon: ReceiptText, roles: ['admin', 'staff', 'accountant'] },
+  
+  { label: 'Residents Dashboard', to: '/rental-dashboard', icon: ChartNoAxesCombined, roles: ['admin', 'staff', 'accountant'] },
+  { label: 'Occupants', to: '/occupants', icon: Users, tenantOnly: true, adminWhenTenantOff: true, roles: ['admin', 'staff', 'accountant'] },
+  { label: 'Occupant Allocations', to: '/rentals', icon: KeyRound, roles: ['admin', 'staff', 'accountant'] },
+  { label: 'Rent Payments', to: '/rental-payments', icon: ReceiptText, tenantOnly: true, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Service Charges', to: '/service-charges', icon: ReceiptText, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Payment Approvals', to: '/payment-approvals', icon: ClipboardCheck, roles: ['admin'] },
 ]
@@ -49,11 +50,11 @@ const utilityNavItems = [
 
 export function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [rentalMenuOpen, setRentalMenuOpen] = useState(false)
-  const { logout, user } = useAuth()
   const location = useLocation()
+  const { logout, user } = useAuth()
   const [branding, setBranding] = useState(() => getPersistedBranding())
   const [rentalManagementEnabled, setRentalManagementEnabled] = useState(null)
+  const [tenantManagementEnabled, setTenantManagementEnabled] = useState(null)
   const [rentalSettingsLoaded, setRentalSettingsLoaded] = useState(false)
   const [realEstateManagementEnabled, setRealEstateManagementEnabled] = useState(null)
 
@@ -67,6 +68,7 @@ export function DashboardLayout() {
         if (active) {
           setBranding(response.data.data.settings)
           setRentalManagementEnabled(Boolean(response.data.data.settings.rental_management_enabled))
+          setTenantManagementEnabled(Boolean(response.data.data.settings.tenant_management_enabled))
           setRealEstateManagementEnabled(Boolean(response.data.data.settings.real_estate_management_enabled))
           setRentalSettingsLoaded(true)
           persistBranding(response.data.data.settings)
@@ -77,6 +79,7 @@ export function DashboardLayout() {
           const persisted = getPersistedBranding()
           setBranding(persisted)
           setRentalManagementEnabled(false)
+          setTenantManagementEnabled(false)
           setRealEstateManagementEnabled(false)
           setRentalSettingsLoaded(true)
           applyBranding({ ...getPersistedUserTheme(), ...persisted })
@@ -96,19 +99,23 @@ export function DashboardLayout() {
     }
   }, [])
 
-  useEffect(() => {
-    if (location.pathname.startsWith('/rental-') || location.pathname.startsWith('/rentals') || location.pathname.startsWith('/service-charges') || location.pathname === '/payment-approvals') {
-      setRentalMenuOpen(true)
-    }
-  }, [location.pathname])
+  const rentalMenuOpen = true
 
   const visibleNavItems = realEstateManagementEnabled
     ? navItems.filter((item) => item.roles.includes(user?.role))
     : []
   const visibleRentalNavItems = rentalManagementEnabled
-    ? rentalNavItems.filter((item) => item.roles.includes(user?.role))
+    ? rentalNavItems.filter((item) => item.roles.includes(user?.role) && (!item.tenantOnly || tenantManagementEnabled || (item.adminWhenTenantOff && user?.role === 'admin')))
     : []
   const visibleUtilityItems = utilityNavItems.filter((item) => item.roles.includes(user?.role))
+
+  if (
+    realEstateManagementEnabled === false
+    && rentalManagementEnabled
+    && (location.pathname === '/dashboard' || location.pathname === '/')
+  ) {
+    return <Navigate to="/rental-dashboard" replace />
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -162,9 +169,8 @@ export function DashboardLayout() {
                 type="button"
                 className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-all duration-150 hover:bg-canvas hover:text-ink"
                 aria-expanded={rentalMenuOpen}
-                onClick={() => setRentalMenuOpen((open) => !open)}
               >
-                <span className="flex items-center gap-3"><KeyRound size={18} />Rental Management</span>
+                <span className="flex items-center gap-3"><KeyRound size={18} />Manage Residents</span>
                 <ChevronDown size={16} className={rentalMenuOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
               </button>
               {rentalMenuOpen ? (
@@ -181,7 +187,7 @@ export function DashboardLayout() {
                       onClick={() => setSidebarOpen(false)}
                     >
                       <item.icon size={17} />
-                      {item.label}
+                      {item.to === '/rentals' && !tenantManagementEnabled ? 'Residents' : item.to === '/occupants' && !tenantManagementEnabled ? 'Clients' : item.label}
                     </NavLink>
                   ))}
                 </div>
@@ -256,7 +262,7 @@ export function DashboardLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-[1680px] px-3 py-5 sm:px-5 sm:py-7 md:px-7 lg:px-9">
-          <Outlet context={{ rentalManagementEnabled, rentalSettingsLoaded, realEstateManagementEnabled, realEstateSettingsLoaded: realEstateManagementEnabled !== null }} />
+          <Outlet context={{ companySettings: branding, rentalManagementEnabled, tenantManagementEnabled, tenantSettingsLoaded: tenantManagementEnabled !== null, rentalSettingsLoaded, realEstateManagementEnabled, realEstateSettingsLoaded: realEstateManagementEnabled !== null }} />
           <footer className="mt-6 rounded-2xl border border-line bg-panel/90 p-3 text-sm text-muted shadow-sm sm:mt-10 sm:rounded-3xl sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="hidden sm:block">

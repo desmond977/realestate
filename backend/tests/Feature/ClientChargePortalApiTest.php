@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\RentalFrequency;
 use App\Enums\RentalPaymentStatus;
+use App\Enums\ServiceChargePaymentStatus;
 use App\Models\Client;
 use App\Models\RentalProperty;
 use App\Models\ServiceCharge;
@@ -49,7 +50,13 @@ class ClientChargePortalApiTest extends TestCase
         $category = ServiceChargeCategory::query()->firstOrFail();
         $this->serviceCharge($agreement, $category, '2026-10', 10000);
         $this->serviceCharge($otherAgreement, $category, '2026-10', 10000);
-        $this->serviceCharge($agreement, $category, '2026-09', 10000);
+        $previousCharge = $this->serviceCharge($agreement, $category, '2026-09', 10000);
+        $previousCharge->payments()->create([
+            'amount' => 4000,
+            'paid_at' => now(),
+            'payment_method' => 'bank_transfer',
+            'status' => ServiceChargePaymentStatus::Confirmed,
+        ]);
 
         Sanctum::actingAs($client);
         $this->getJson('/api/v1/client/service-charges?month=2026-10')
@@ -59,7 +66,8 @@ class ClientChargePortalApiTest extends TestCase
             ->assertJsonPath('data.charges.0.amount_due', 10000)
             ->assertJsonPath('data.charges.0.amount_paid', 0)
             ->assertJsonPath('data.charges.0.balance', 10000)
-            ->assertJsonPath('data.outstanding', 10000);
+            ->assertJsonPath('data.outstanding', 10000)
+            ->assertJsonPath('data.total_outstanding', 16000);
 
         $this->getJson('/api/v1/client/payment-proof-submissions/options')
             ->assertOk()

@@ -20,6 +20,8 @@ use App\Http\Controllers\Api\V1\ServiceChargeController;
 use App\Http\Controllers\Api\V1\ServiceChargePaymentController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Middleware\EnsureRentalManagementEnabled;
+use App\Http\Middleware\EnsureTenantManagementEnabled;
+use App\Http\Middleware\EnsureClientDirectoryEnabled;
 use App\Http\Middleware\EnsureRealEstateManagementEnabled;
 use Illuminate\Support\Facades\Route;
 
@@ -81,13 +83,13 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('allocations', AllocationController::class)
             ->only(['store', 'update', 'destroy'])
             ->middleware(['role:admin', EnsureRealEstateManagementEnabled::class]);
-        Route::get('clients/{client}/activity', [ClientController::class, 'activity'])->middleware(['role:admin,staff,accountant', EnsureRealEstateManagementEnabled::class]);
+        Route::get('clients/{client}/activity', [ClientController::class, 'activity'])->middleware(['role:admin,staff,accountant', EnsureClientDirectoryEnabled::class]);
         Route::apiResource('clients', ClientController::class)
             ->only(['index', 'show'])
-            ->middleware(['role:admin,staff,accountant', EnsureRealEstateManagementEnabled::class]);
+            ->middleware(['role:admin,staff,accountant', EnsureClientDirectoryEnabled::class]);
         Route::apiResource('clients', ClientController::class)
             ->only(['store', 'update', 'destroy'])
-            ->middleware(['role:admin,staff', EnsureRealEstateManagementEnabled::class]);
+            ->middleware(['role:admin,staff', EnsureClientDirectoryEnabled::class]);
         Route::get('realtors/{realtor}/analytics', [RealtorController::class, 'analytics'])->middleware(['role:admin,staff', EnsureRealEstateManagementEnabled::class]);
         Route::apiResource('realtors', RealtorController::class)
             ->only(['index', 'show'])
@@ -122,18 +124,22 @@ Route::prefix('v1')->group(function () {
             ->middleware(['role:admin,staff,accountant', EnsureRealEstateManagementEnabled::class]);
         Route::get('rentals/form-options', [RentalAgreementController::class, 'formOptions'])
             ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
+        Route::post('rentals/service-charge-properties', [RentalAgreementController::class, 'registerServiceChargeProperty'])
+            ->middleware(['role:admin', EnsureRentalManagementEnabled::class]);
+        Route::get('rentals/service-charge-properties', [RentalAgreementController::class, 'serviceChargeProperties'])
+            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
         Route::apiResource('rentals', RentalAgreementController::class)
             ->only(['index', 'show'])
-            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
+            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class, EnsureTenantManagementEnabled::class]);
         Route::apiResource('rentals', RentalAgreementController::class)
             ->only(['store', 'update', 'destroy'])
-            ->middleware(['role:admin', EnsureRentalManagementEnabled::class]);
+            ->middleware(['role:admin', EnsureRentalManagementEnabled::class, EnsureTenantManagementEnabled::class]);
         Route::get('rental-payment-periods', [RentalPaymentController::class, 'index'])
-            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
+            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class, EnsureTenantManagementEnabled::class]);
         Route::get('rental-payment-periods/{period}', [RentalPaymentController::class, 'show'])
-            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
+            ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class, EnsureTenantManagementEnabled::class]);
         Route::post('rental-payment-periods/{period}/payments', [RentalPaymentController::class, 'store'])
-            ->middleware(['role:admin,accountant', EnsureRentalManagementEnabled::class]);
+            ->middleware(['role:admin,accountant', EnsureRentalManagementEnabled::class, EnsureTenantManagementEnabled::class]);
         Route::get('service-charge-categories', [ServiceChargeCategoryController::class, 'index'])
             ->middleware(['role:admin,staff,accountant', EnsureRentalManagementEnabled::class]);
         Route::post('service-charge-categories', [ServiceChargeCategoryController::class, 'store'])

@@ -13,7 +13,7 @@ import {
   ReceiptText,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import { api } from '../api/client'
 import { formatMoney } from '../utils/formatters'
 
@@ -110,6 +110,7 @@ function RevenueTrend({ trend, loading }) {
 }
 
 export function RentalDashboardPage() {
+  const { tenantManagementEnabled } = useOutletContext()
   const [period, setPeriod] = useState('12_months')
   const [result, setResult] = useState({ period: '', summary: null, error: '' })
 
@@ -151,7 +152,7 @@ export function RentalDashboardPage() {
           <p className="text-sm font-medium text-brand">Rental management</p>
           <h2 className="mt-1 text-2xl font-semibold text-ink">Rental Dashboard</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">
-            Actual rental collections, lease balances, property occupancy, and service charge activity.
+            {tenantManagementEnabled ? 'Actual rental collections, lease balances, property occupancy, and service charge activity.' : 'Service charge billing, collections, and outstanding balances.'}
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-muted">
@@ -178,6 +179,7 @@ export function RentalDashboardPage() {
         <div className="flex items-center gap-2 text-sm text-muted"><Loader2 size={17} className="animate-spin" />Refreshing rental data…</div>
       ) : null}
 
+      {tenantManagementEnabled ? <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
           label="Rental revenue collected"
@@ -221,6 +223,7 @@ export function RentalDashboardPage() {
       </div>
 
       <RevenueTrend trend={trend} loading={loading} />
+      </> : null}
 
       <section className="rounded-xl border border-line bg-panel p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -241,7 +244,7 @@ export function RentalDashboardPage() {
         </div>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      {tenantManagementEnabled ? <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-xl border border-line bg-panel p-4 shadow-sm sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -306,7 +309,7 @@ export function RentalDashboardPage() {
             View payment history <ChevronRight size={16} />
           </Link>
         </section>
-      </div>
+      </div> : null}
     </section>
   )
 }

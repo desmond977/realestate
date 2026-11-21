@@ -144,7 +144,22 @@ class ServiceChargeController extends Controller
                         'property_location' => $rental->rentalProperty?->location ?: $rental->rentalProperty?->property?->location,
                         'lease_start_date' => $rental->lease_start_date?->toDateString(),
                         'lease_end_date' => $rental->lease_end_date?->toDateString(),
-                    ]),
+                    ])->concat(RentalProperty::query()
+                        ->with(['property', 'landlord'])
+                        ->whereNotNull('landlord_client_id')
+                        ->whereDoesntHave('agreements', fn ($query) => $query->where('status', 'active'))
+                        ->orderBy('id')
+                        ->get()
+                        ->map(fn (RentalProperty $property) => [
+                            'id' => 'property:'.$property->id,
+                            'rental_property_id' => $property->id,
+                            'client_id' => $property->landlord_client_id,
+                            'client_name' => $property->landlord?->full_name,
+                            'property_name' => $property->name ?: $property->property?->title,
+                            'property_location' => $property->location ?: $property->property?->location,
+                            'active_since' => $property->active_since?->toDateString(),
+                            'service_charge_only' => true,
+                        ])),
             ],
         ]);
     }
@@ -153,18 +168,14 @@ class ServiceChargeController extends Controller
     {
         $data = $this->validatedData($request);
         $charge = DB::transaction(function () use ($data): ServiceCharge {
-            $rental = RentalAgreement::query()
-                ->with('rentalProperty')
-                ->where('status', 'active')
-                ->lockForUpdate()
-                ->findOrFail($data['rental_agreement_id']);
-            Client::query()->whereKey($rental->client_id)->lockForUpdate()->firstOrFail();
-            $this->ensureBillingMonthAvailable($rental, $data['category_id'], $data['billing_period_start'], $data['billing_period_end']);
+            [$rental, $rentalProperty, $client] = $this->resolveChargeTarget($data, true);
+            $this->ensureBillingMonthAvailable($client->tenant_id, $client->id, $rentalProperty->id, $data['category_id'], $data['billing_period_start'], $data['billing_period_end']);
 
-            return $rental->serviceCharges()->create([
+            return ServiceCharge::query()->create([
                 'category_id' => $data['category_id'],
-                'rental_property_id' => $rental->rental_property_id,
-                'client_id' => $rental->client_id,
+                'rental_agreement_id' => $rental?->id,
+                'rental_property_id' => $rentalProperty->id,
+                'client_id' => $client->id,
                 'description' => $data['description'] ?? null,
                 'billing_period_start' => $data['billing_period_start'],
                 'billing_period_end' => $data['billing_period_end'],
@@ -216,17 +227,13 @@ class ServiceChargeController extends Controller
                 ]);
             }
 
-            $rental = RentalAgreement::query()
-                ->where('status', 'active')
-                ->lockForUpdate()
-                ->findOrFail($data['rental_agreement_id']);
-            Client::query()->whereKey($rental->client_id)->lockForUpdate()->firstOrFail();
-            $this->ensureBillingMonthAvailable($rental, $data['category_id'], $data['billing_period_start'], $data['billing_period_end'], $charge->id);
+            [$rental, $rentalProperty, $client] = $this->resolveChargeTarget($data, true);
+            $this->ensureBillingMonthAvailable($client->tenant_id, $client->id, $rentalProperty->id, $data['category_id'], $data['billing_period_start'], $data['billing_period_end'], $charge->id);
             $charge->update([
                 'category_id' => $data['category_id'],
-                'rental_agreement_id' => $rental->id,
-                'rental_property_id' => $rental->rental_property_id,
-                'client_id' => $rental->client_id,
+                'rental_agreement_id' => $rental?->id,
+                'rental_property_id' => $rentalProperty->id,
+                'client_id' => $client->id,
                 'description' => $data['description'] ?? null,
                 'billing_period_start' => $data['billing_period_start'],
                 'billing_period_end' => $data['billing_period_end'],
@@ -281,13 +288,21 @@ class ServiceChargeController extends Controller
                     ->where('is_active', true),
             ],
             'rental_agreement_id' => [
-                'required',
+                'required_without:rental_property_id',
+                'nullable',
                 'integer',
                 Rule::exists('rental_agreements', 'id')
                     ->where($tenantConstraint)
                     ->where('status', 'active')
                     ->whereNull('deleted_at'),
             ],
+            'rental_property_id' => [
+                'required_without:rental_agreement_id',
+                'nullable',
+                'integer',
+                Rule::exists('rental_properties', 'id')->where($tenantConstraint)->whereNotNull('landlord_client_id')->whereNull('deleted_at'),
+            ],
+            'client_id' => ['required_without:rental_agreement_id', 'nullable', 'integer', Rule::exists('clients', 'id')->where($tenantConstraint)->whereNull('deleted_at')],
             'description' => ['nullable', 'string', 'max:255'],
             'billing_month' => ['required', 'date_format:Y-m'],
             'billing_date' => ['required', 'date'],
@@ -295,18 +310,31 @@ class ServiceChargeController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        $rental = RentalAgreement::query()->findOrFail($data['rental_agreement_id']);
         $month = CarbonImmutable::createFromFormat('Y-m', $data['billing_month']);
         $periodStart = $month->startOfMonth()->toDateString();
         $periodEnd = $month->endOfMonth()->toDateString();
         $data['billing_period_start'] = $periodStart;
         $data['billing_period_end'] = $periodEnd;
 
-        if ($periodEnd < $rental->lease_start_date->toDateString()
-            || $periodStart > $rental->lease_end_date->toDateString()) {
-            throw ValidationException::withMessages([
-                'billing_month' => ['The billing month must overlap the rental lease dates.'],
-            ]);
+        if (! empty($data['rental_agreement_id'])) {
+            $rental = RentalAgreement::query()->findOrFail($data['rental_agreement_id']);
+            if ($periodEnd < $rental->lease_start_date->toDateString()
+                || $periodStart > $rental->lease_end_date->toDateString()) {
+                throw ValidationException::withMessages([
+                    'billing_month' => ['The billing month must overlap the rental lease dates.'],
+                ]);
+            }
+        } else {
+            $property = RentalProperty::query()
+                ->whereKey($data['rental_property_id'])
+                ->where('landlord_client_id', $data['client_id'])
+                ->whereDoesntHave('agreements', fn ($query) => $query->where('status', 'active'))
+                ->firstOrFail();
+            if ($property->active_since && $periodEnd < $property->active_since->toDateString()) {
+                throw ValidationException::withMessages([
+                    'billing_month' => ['The billing month cannot precede the active property date.'],
+                ]);
+            }
         }
 
         if ($data['billing_date'] < $periodStart || $data['billing_date'] > $periodEnd) {
@@ -345,7 +373,9 @@ class ServiceChargeController extends Controller
     }
 
     private function ensureBillingMonthAvailable(
-        RentalAgreement $rental,
+        int $tenantId,
+        int $clientId,
+        int $rentalPropertyId,
         int $categoryId,
         string $periodStart,
         string $periodEnd,
@@ -356,8 +386,9 @@ class ServiceChargeController extends Controller
         }
 
         $duplicate = ServiceCharge::withTrashed()
-            ->where('tenant_id', $rental->tenant_id)
-            ->where('client_id', $rental->client_id)
+            ->where('tenant_id', $tenantId)
+            ->where('client_id', $clientId)
+            ->where('rental_property_id', $rentalPropertyId)
             ->where('category_id', $categoryId)
             ->where(function ($query) use ($periodStart): void {
                 $month = substr($periodStart, 0, 7);
@@ -376,5 +407,29 @@ class ServiceChargeController extends Controller
                 'billing_month' => ['A service charge already exists for this tenant, category, and billing month.'],
             ]);
         }
+    }
+
+    /** @return array{?RentalAgreement, RentalProperty, Client} */
+    private function resolveChargeTarget(array $data, bool $lock): array
+    {
+        if (! empty($data['rental_agreement_id'])) {
+            $query = RentalAgreement::query()->with('rentalProperty')->where('status', 'active');
+            if ($lock) $query->lockForUpdate();
+            $rental = $query->findOrFail($data['rental_agreement_id']);
+            $clientQuery = Client::query();
+            if ($lock) $clientQuery->lockForUpdate();
+            $client = $clientQuery->findOrFail($rental->client_id);
+            return [$rental, $rental->rentalProperty, $client];
+        }
+
+        $propertyQuery = RentalProperty::query()
+            ->where('landlord_client_id', $data['client_id'])
+            ->whereDoesntHave('agreements', fn ($query) => $query->where('status', 'active'));
+        if ($lock) $propertyQuery->lockForUpdate();
+        $property = $propertyQuery->findOrFail($data['rental_property_id']);
+        $clientQuery = Client::query();
+        if ($lock) $clientQuery->lockForUpdate();
+        $client = $clientQuery->findOrFail($data['client_id']);
+        return [null, $property, $client];
     }
 }

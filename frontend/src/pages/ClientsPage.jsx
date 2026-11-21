@@ -842,7 +842,7 @@ export function ClientsPage() {
             Client records
           </h2>
           <p className="mt-2 text-sm text-muted">
-            Manage buyer profiles, contact details, and relationship history.
+            Manage Clients, Tenants, and Homeowners.
           </p>
         </div>
         {canManage ? (

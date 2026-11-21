@@ -64,4 +64,24 @@ class DashboardController extends Controller
             'summary' => $service->getDashboardSummary(),
         ]);
     }
+
+    public function details(Request $request)
+    {
+        $client = $request->user();
+        $service = new ClientDashboardService($client);
+
+        return response()->json([
+            'user' => new ClientDashboardResource($client),
+            'recent_payments' => PaymentResource::collection($service->getRecentPayments()),
+            'recent_receipts' => ReceiptResource::collection($service->getRecentReceipts()),
+            'realtors' => $service->getRealtorRelationships()->map(fn ($realtor) => [
+                'id' => $realtor->id,
+                'name' => $realtor->full_name,
+                'email' => $realtor->email,
+                'phone' => $realtor->phone,
+                'company_name' => $realtor->company_name,
+                'assigned_at' => $realtor->pivot?->assigned_at?->toDateTimeString(),
+            ]),
+        ]);
+    }
 }

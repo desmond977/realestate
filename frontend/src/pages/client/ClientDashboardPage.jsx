@@ -52,9 +52,12 @@ export function ClientDashboardPage() {
   useEffect(() => {
     let active = true
 
-    dashboardApi
-      .getDashboard()
-      .then((response) => active && setData(response.data))
+    dashboardApi.getDashboard()
+      .then((response) => {
+        if (!active) return
+        setData(response.data)
+        setLoading(false)
+      })
       .catch(() => active && setError('Unable to load your dashboard.'))
       .finally(() => active && setLoading(false))
 

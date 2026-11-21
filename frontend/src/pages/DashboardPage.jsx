@@ -11,7 +11,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import { api } from '../api/client'
 import { StatCard } from '../components/ui/StatCard.jsx'
 import { formatMoney } from '../utils/formatters'
@@ -41,7 +41,7 @@ export function DashboardPage() {
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [settings, setSettings] = useState(null)
+  const { companySettings } = useOutletContext() || {}
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -67,30 +67,6 @@ export function DashboardPage() {
     const timeout = window.setTimeout(loadDashboard, Math.max(delay, 0))
     return () => window.clearTimeout(timeout)
   }, [loadDashboard, summary?.target_period?.resets_at])
-
-  useEffect(() => {
-    let active = true
-
-    async function loadSettings() {
-      try {
-        const response = await api.get('/settings/company')
-
-        if (active) {
-          setSettings(response.data.data.settings)
-        }
-      } catch {
-        if (active) {
-          setSettings(null)
-        }
-      }
-    }
-
-    loadSettings()
-
-    return () => {
-      active = false
-    }
-  }, [])
 
   const stats = summary?.stats || emptyStats
   const cards = useMemo(
@@ -141,14 +117,14 @@ export function DashboardPage() {
     ...topRealtors.map((realtor) => realtor.monthly_properties_sold_count || 0),
     1,
   )
-  const activeTargetType = summary?.target_type || settings?.target_type || 'monthly'
+  const activeTargetType = summary?.target_type || companySettings?.target_type || 'monthly'
   const activeTargetLabel = activeTargetType === 'weekly'
     ? 'Weekly'
     : activeTargetType === 'yearly'
       ? 'Yearly'
       : 'Monthly'
   const activeTargetAmount =
-    summary?.target_amount ?? settings?.target_amount ?? summary?.monthly_target ?? 0
+    summary?.target_amount ?? companySettings?.target_amount ?? summary?.monthly_target ?? 0
   const targetRevenue =
     summary?.target_revenue
     ?? (activeTargetType === 'monthly' ? summary?.stats?.monthly_revenue ?? 0 : 0)

@@ -21,12 +21,14 @@ class CompanySetting extends Model
         'theme_mode',
         'brand_color',
         'rental_management_enabled',
+        'tenant_management_enabled',
         'real_estate_management_enabled',
     ];
 
     protected $casts = [
         'target_amount' => 'decimal:2',
         'rental_management_enabled' => 'boolean',
+        'tenant_management_enabled' => 'boolean',
         'real_estate_management_enabled' => 'boolean',
     ];
 }

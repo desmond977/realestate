@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useClient } from '../../context/ClientContext'
 import { useClientBranding } from '../../hooks/useClientBranding'
 import { applyBranding, getPersistedBranding, getPersistedClientTheme, getPersistedUserTheme } from '../../utils/theme'
@@ -28,27 +28,21 @@ const navItems = [
 ]
 
 const rentalNavItems = [
-  { label: 'Rented Properties', to: '/client/rental-properties', icon: Building2 },
-  { label: 'Rent Payments', to: '/client/rent-payments', icon: WalletCards },
+  { label: 'My Residences', to: '/client/rental-properties', icon: Building2 },
+  { label: 'Rent Payments', to: '/client/rent-payments', icon: WalletCards, tenantOnly: true },
   { label: 'Service Charges', to: '/client/service-charges', icon: ReceiptText },
 ]
 
 export function ClientLayout() {
-  const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [rentalMenuOverride, setRentalMenuOverride] = useState(null)
   const { logout, user } = useClient()
   const branding = useClientBranding()
   const rentalManagementEnabled = branding?.rental_management_enabled === true
+  const tenantManagementEnabled = branding?.tenant_management_enabled === true
   const realEstateManagementEnabled = branding?.real_estate_management_enabled !== false
   const [unpaidCharges, setUnpaidCharges] = useState(null)
   const navigate = useNavigate()
-  const isRentalPath = location.pathname.startsWith('/client/rent-payments')
-    || location.pathname.startsWith('/client/service-charges')
-    || location.pathname.startsWith('/client/rental-properties')
-  const rentalMenuOpen = rentalMenuOverride?.path === location.pathname
-    ? rentalMenuOverride.open
-    : isRentalPath
+  const rentalMenuOpen = true
 
   useEffect(() => {
     applyBranding({ ...getPersistedBranding(), ...getPersistedClientTheme() })
@@ -67,20 +61,23 @@ export function ClientLayout() {
     if (sessionStorage.getItem(noticeKey)) return
 
     let active = true
-    sessionStorage.setItem(noticeKey, 'checking')
-    serviceChargesApi.list(month)
-      .then((response) => {
-        if (!active) return
-        sessionStorage.setItem(noticeKey, 'checked')
-        const charges = (response.data.data.charges || []).filter((charge) => Number(charge.balance) > 0)
-        setUnpaidCharges(charges.length ? { month, charges } : null)
-      })
-      .catch(() => {
-        sessionStorage.removeItem(noticeKey)
-      })
+    const timer = window.setTimeout(() => {
+      sessionStorage.setItem(noticeKey, 'checking')
+      serviceChargesApi.list(month)
+        .then((response) => {
+          if (!active) return
+          sessionStorage.setItem(noticeKey, 'checked')
+          const charges = (response.data.data.charges || []).filter((charge) => Number(charge.balance) > 0)
+          setUnpaidCharges(charges.length ? { month, charges } : null)
+        })
+        .catch(() => {
+          sessionStorage.removeItem(noticeKey)
+        })
+    }, 1200)
 
     return () => {
       active = false
+      window.clearTimeout(timer)
     }
   }, [rentalManagementEnabled, user?.id])
 
@@ -140,7 +137,6 @@ export function ClientLayout() {
               <button
                 type="button"
                 aria-expanded={rentalMenuOpen}
-                onClick={() => setRentalMenuOverride({ path: location.pathname, open: !rentalMenuOpen })}
                 className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-3 text-sm font-medium text-muted transition hover:bg-canvas hover:text-ink"
               >
                 <span className="flex items-center gap-3"><KeyRound size={18} />Rental Management</span>
@@ -148,7 +144,7 @@ export function ClientLayout() {
               </button>
               {rentalMenuOpen ? (
                 <div className="ml-4 mt-1 space-y-1 border-l border-line pl-3">
-                  {rentalNavItems.map((item) => (
+                  {rentalNavItems.filter((item) => !item.tenantOnly || tenantManagementEnabled).map((item) => (
                     <NavLink
                       key={item.label}
                       to={item.to}
@@ -221,6 +217,8 @@ export function ClientLayout() {
           <Outlet context={{
             rentalManagementEnabled,
             rentalSettingsLoaded: typeof branding?.rental_management_enabled === 'boolean',
+            tenantManagementEnabled,
+            tenantSettingsLoaded: typeof branding?.tenant_management_enabled === 'boolean',
             realEstateManagementEnabled,
             realEstateSettingsLoaded: typeof branding?.real_estate_management_enabled === 'boolean',
           }} />

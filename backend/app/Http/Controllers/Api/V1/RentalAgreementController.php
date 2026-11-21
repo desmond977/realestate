@@ -82,6 +82,78 @@ class RentalAgreementController extends Controller
         ]);
     }
 
+    public function serviceChargeProperties(): JsonResponse
+    {
+        $properties = RentalProperty::query()
+            ->whereNotNull('landlord_client_id')
+            ->whereNotNull('active_since')
+            ->with(['landlord:id,first_name,last_name,email,phone', 'property:id,title'])
+            ->orderBy('name')
+            ->get();
+
+        return response()->json(['data' => ['rental_properties' => $properties]]);
+    }
+
+    public function registerServiceChargeProperty(Request $request): JsonResponse
+    {
+        $tenantId = app(TenantManager::class)->currentId();
+        $tenantConstraint = static fn ($query) => $tenantId === null
+            ? $query
+            : $query->where('tenant_id', $tenantId);
+        $data = $request->validate([
+            'property_id' => ['nullable', 'required_without:property_name', 'integer', Rule::exists('properties', 'id')->where($tenantConstraint)->whereNull('deleted_at')],
+            'property_name' => ['nullable', 'required_without:property_id', 'string', 'max:255'],
+            'property_location' => ['nullable', 'required_with:property_name', 'string', 'max:255'],
+            'property_description' => ['nullable', 'string'],
+            'landlord_client_id' => ['nullable', 'required_without:first_name', 'integer', Rule::exists('clients', 'id')->where($tenantConstraint)->whereNull('deleted_at')],
+            'first_name' => ['nullable', 'required_without:landlord_client_id', 'string', 'max:100'],
+            'last_name' => ['nullable', 'required_without:landlord_client_id', 'string', 'max:100'],
+            'email' => ['nullable', 'required_without:landlord_client_id', 'email', 'max:255', Rule::unique('clients', 'email')->where($tenantConstraint)],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'address' => ['nullable', 'string'],
+            'active_since' => ['required', 'date'],
+        ]);
+
+        $rentalProperty = DB::transaction(function () use ($data): RentalProperty {
+            $landlord = isset($data['landlord_client_id'])
+                ? Client::query()->whereKey($data['landlord_client_id'])->lockForUpdate()->firstOrFail()
+                : Client::query()->create([
+                    'first_name' => $data['first_name'],
+                    'last_name' => $data['last_name'],
+                    'email' => $data['email'],
+                    'phone' => $data['phone'] ?? null,
+                    'address' => $data['address'] ?? null,
+                ]);
+            $property = ! empty($data['property_id'])
+                ? Property::query()->whereKey($data['property_id'])->lockForUpdate()->firstOrFail()
+                : null;
+            $rentalProperty = $property
+                ? RentalProperty::query()->where('property_id', $property->id)->lockForUpdate()->first()
+                : null;
+
+            if (! $rentalProperty) {
+                $rentalProperty = RentalProperty::query()->create([
+                    'property_id' => $property?->id,
+                    'name' => $data['property_name'] ?? $property?->title,
+                    'location' => $data['property_location'] ?? $property?->location,
+                    'description' => $data['property_description'] ?? $property?->description,
+                ]);
+            }
+
+            $rentalProperty->update([
+                'landlord_client_id' => $landlord->id,
+                'active_since' => $data['active_since'],
+            ]);
+
+            return $rentalProperty->fresh(['property', 'landlord']);
+        });
+
+        return response()->json([
+            'message' => 'Property registered for service charge management.',
+            'data' => ['rental_property' => $rentalProperty],
+        ], 201);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $this->validatedData($request);

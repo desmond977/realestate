@@ -9,11 +9,13 @@ use App\Enums\ServiceChargePaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PaymentProofSubmissionResource;
 use App\Models\Client;
+use App\Models\CompanySetting;
 use App\Models\PaymentProofSubmission;
 use App\Models\RentalPayment;
 use App\Models\RentalPaymentPeriod;
 use App\Models\ServiceCharge;
 use App\Models\ServiceChargePayment;
+use App\Services\RealEstate\ClientPaymentEmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,8 @@ use Throwable;
 
 class PaymentProofSubmissionController extends Controller
 {
+    public function __construct(private readonly ClientPaymentEmailService $paymentEmailService) {}
+
     public function index(Request $request): JsonResponse
     {
         $submissions = PaymentProofSubmission::query()
@@ -52,6 +56,7 @@ class PaymentProofSubmissionController extends Controller
     {
         $clientId = $request->user()->id;
         $periods = RentalPaymentPeriod::query()
+            ->when(!(bool) (CompanySetting::query()->value('tenant_management_enabled') ?? true), fn ($query) => $query->whereRaw('1 = 0'))
             ->whereHas('rentalAgreement', fn ($query) => $query
                 ->where('client_id', $clientId)
                 ->where('status', RentalStatus::Active->value))
@@ -143,6 +148,11 @@ class PaymentProofSubmissionController extends Controller
             'proof_of_payment' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ]);
 
+        if ($validated['payment_category'] === 'rental') {
+            $settings = CompanySetting::query()->first();
+            abort_unless(($settings?->rental_management_enabled ?? true) && ($settings?->tenant_management_enabled ?? true), 403, 'Tenant Management is disabled.');
+        }
+
         $client = $request->user();
         $storedPath = null;
 
@@ -223,6 +233,8 @@ class PaymentProofSubmissionController extends Controller
 
             throw $exception;
         }
+
+        $this->paymentEmailService->sendProofSubmitted($submission->loadMissing('client'));
 
         return response()->json([
             'message' => 'Payment proof submitted for review.',

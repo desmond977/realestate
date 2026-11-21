@@ -15,14 +15,25 @@ class RentalProperty extends Model
 
     protected $fillable = [
         'property_id',
+        'landlord_client_id',
+        'active_since',
         'name',
         'location',
         'description',
     ];
 
+    protected $casts = [
+        'active_since' => 'date',
+    ];
+
     public function property(): BelongsTo
     {
         return $this->belongsTo(Property::class);
+    }
+
+    public function landlord(): BelongsTo
+    {
+        return $this->belongsTo(Client::class, 'landlord_client_id');
     }
 
     public function agreements(): HasMany

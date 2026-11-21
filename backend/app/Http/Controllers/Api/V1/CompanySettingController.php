@@ -23,7 +23,11 @@ class CompanySettingController extends Controller
     public function update(UpdateCompanySettingRequest $request): JsonResponse
     {
         $settings = $this->settings();
-        $settings->update($request->validated());
+        $data = $request->validated();
+        if (! ($data['rental_management_enabled'] ?? $settings->rental_management_enabled)) {
+            $data['tenant_management_enabled'] = false;
+        }
+        $settings->update($data);
 
         app(CompanySettings::class)->forget();
 
@@ -43,6 +47,7 @@ class CompanySettingController extends Controller
             'theme_mode' => 'system',
             'brand_color' => '#166534',
             'rental_management_enabled' => true,
+            'tenant_management_enabled' => true,
             'real_estate_management_enabled' => true,
         ]);
     }

@@ -27,12 +27,22 @@ class ServiceChargePaymentService
     ): ServiceChargePayment {
         return DB::transaction(function () use ($charge, $payload, $recorder, $proofSubmission): ServiceChargePayment {
             $charge = ServiceCharge::query()->lockForUpdate()->findOrFail($charge->id);
-            $agreement = $charge->rentalAgreement()->lockForUpdate()->firstOrFail();
+            $agreement = $charge->rentalAgreement()->lockForUpdate()->first();
 
-            if ($agreement->status->value !== 'active') {
+            if ($agreement && $agreement->status->value !== 'active') {
                 throw ValidationException::withMessages([
                     'service_charge_id' => ['Payments can only be recorded for charges on active rental agreements.'],
                 ]);
+            }
+
+            if (! $agreement) {
+                $property = $charge->rentalProperty()->lockForUpdate()->first();
+
+                if (! $property || (int) $property->landlord_client_id !== (int) $charge->client_id) {
+                    throw ValidationException::withMessages([
+                        'service_charge_id' => ['Payments can only be recorded for service charges linked to your property.'],
+                    ]);
+                }
             }
 
             $amountCents = $this->toCents($payload['amount']);

@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Client\RentalPropertyController;
 use App\Http\Controllers\Api\V1\PaystackClientPaymentController;
 use App\Http\Controllers\Api\V1\Client\ServiceChargeController;
 use App\Http\Middleware\EnsureRentalManagementEnabled;
+use App\Http\Middleware\EnsureTenantManagementEnabled;
 use App\Http\Middleware\EnsureRealEstateManagementEnabled;
 use Illuminate\Support\Facades\Route;
 
@@ -46,6 +47,7 @@ Route::middleware(['auth:sanctum', 'client'])->group(function () {
     Route::prefix('dashboard')->middleware(EnsureRealEstateManagementEnabled::class)->group(function () {
         Route::get('/', [DashboardController::class, 'index']);
         Route::get('/summary', [DashboardController::class, 'summary']);
+        Route::get('/details', [DashboardController::class, 'details']);
     });
 
     // Properties
@@ -65,7 +67,7 @@ Route::middleware(['auth:sanctum', 'client'])->group(function () {
     Route::middleware(EnsureRentalManagementEnabled::class)->group(function () {
         Route::get('/rental-properties', [RentalPropertyController::class, 'index']);
         Route::get('/service-charges', [ServiceChargeController::class, 'index']);
-        Route::get('/rent-payments', [RentalPaymentController::class, 'index']);
+        Route::get('/rent-payments', [RentalPaymentController::class, 'index'])->middleware(EnsureTenantManagementEnabled::class);
         Route::get('/paystack/availability', [PaystackClientPaymentController::class, 'availability']);
         Route::post('/paystack/checkout', [PaystackClientPaymentController::class, 'checkout'])->middleware('throttle:8,1');
         Route::get('/paystack/{reference}', [PaystackClientPaymentController::class, 'status'])->where('reference', 'TR-[A-Z0-9]+');
