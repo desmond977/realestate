@@ -27,6 +27,7 @@ const navItems = [
   { label: 'Dashboard', to: '/dashboard', icon: Gauge, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Properties', to: '/properties', icon: Building2, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Realtors', to: '/realtors', icon: UserPlus, roles: ['admin', 'staff', 'accountant'] },
+  { label: 'Clients', to: '/clients', icon: Users, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Allocations', to: '/allocations', icon: Home, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Documents', to: '/documents', icon: FileText, roles: ['admin', 'staff', 'accountant'] },
   { label: 'Receipts', to: '/receipts', icon: ReceiptText, roles: ['admin', 'staff', 'accountant'] },
